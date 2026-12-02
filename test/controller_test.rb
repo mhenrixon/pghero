@@ -8,6 +8,13 @@ class ControllerTest < ActionDispatch::IntegrationTest
     refute_match "hit rate", response.body
   end
 
+  def test_index_sequence_danger
+    get pg_hero.root_path(sequence_threshold: 0)
+    assert_response :success
+    assert_match "approaching overflow", response.body
+    assert_match "cities.id", response.body
+  end
+
   def test_index_extended
     get pg_hero.root_path(extended: true)
     assert_response :success

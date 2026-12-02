@@ -47,6 +47,19 @@ class SequencesTest < Minitest::Test
     assert_equal 5000, last_value["users_id_seq"]
   end
 
+  # one SELECT per sequence joined with UNION ALL nests too deep for
+  # proxies that parse queries (#527); the query count must not grow
+  # with the number of sequences
+  def test_sequences_query_shape
+    queries = []
+    callback = ->(*, payload) { queries << payload[:sql] }
+    ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+      database.sequences
+    end
+    assert_equal 3, queries.size
+    queries.each { |sql| refute_match(/\bUNION\b/i, sql) }
+  end
+
   def test_sequence_danger
     assert_equal [], database.sequence_danger
     assert database.sequence_danger(threshold: 0).find { |s| s[:sequence] == "cities_id_seq" }

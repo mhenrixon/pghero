@@ -2,11 +2,9 @@ source "https://rubygems.org"
 
 gemspec path: ".."
 
-gem "minitest", ">= 5"
 gem "rake"
-
+gem "minitest"
 gem "activerecord", "~> 7.2.0"
 gem "combustion"
 gem "pg"
-gem "pg_query", "~> 4"
-gem "google-protobuf", "< 4"
+gem "pg_query", "~> 6"

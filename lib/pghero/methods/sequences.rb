@@ -2,13 +2,16 @@ module PgHero
   module Methods
     module Sequences
       def sequences
-        # get columns with default values
-        # use pg_get_expr to get correct default value
+        # get columns with default values and identity columns
+        # use pg_depend to get owned sequences (like pg_get_serial_sequence)
+        # use pg_get_expr to get correct default value for rest
         # it's what information_schema.columns uses
         # also, exclude temporary tables to prevent error
         # when accessing across sessions
         sequences = select_all <<~SQL
           SELECT
+            sn.nspname AS schema,
+            s.relname AS sequence,
             n.nspname AS table_schema,
             c.relname AS table,
             attname AS column,
@@ -20,32 +23,51 @@ module PgHero
             pg_catalog.pg_class c ON c.oid = a.attrelid
           INNER JOIN
             pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-          INNER JOIN
-            pg_catalog.pg_attrdef d ON (a.attrelid, a.attnum) = (d.adrelid,  d.adnum)
+          LEFT JOIN
+            pg_catalog.pg_depend dep ON dep.refclassid = 'pg_catalog.pg_class'::regclass
+            AND dep.refobjid = a.attrelid
+            AND dep.refobjsubid = a.attnum
+            AND dep.classid = 'pg_catalog.pg_class'::regclass
+            AND dep.objsubid = 0
+            AND dep.deptype IN ('i', 'a')
+            AND dep.objid IN (SELECT oid FROM pg_class WHERE relkind = 'S')
+          LEFT JOIN
+            pg_catalog.pg_class s ON s.oid = dep.objid
+          LEFT JOIN
+            pg_catalog.pg_namespace sn ON sn.oid = s.relnamespace
+          LEFT JOIN
+            pg_catalog.pg_attrdef d ON a.attrelid = d.adrelid
+            AND a.attnum = d.adnum
+            AND s.relkind IS NULL
           WHERE
             NOT a.attisdropped
             AND a.attnum > 0
-            AND pg_get_expr(d.adbin, d.adrelid) LIKE 'nextval%'
-            AND n.nspname NOT LIKE 'pg\\_temp\\_%'
+            AND (pg_get_expr(d.adbin, d.adrelid) LIKE 'nextval%' OR s.relname IS NOT NULL)
+            AND c.relpersistence <> 't'
         SQL
 
-        # parse out sequence
         sequences.each do |column|
-          column[:max_value] = column[:column_type] == 'integer' ? 2147483647 : 9223372036854775807
+          column[:max_value] =
+            case column[:column_type]
+            when "smallint"
+              32767
+            when "integer"
+              2147483647
+            else
+              9223372036854775807
+            end
 
-          column[:schema], column[:sequence] = parse_default_value(column[:default_value])
+          unless column[:sequence]
+            column[:schema], column[:sequence] = parse_default_value(column[:default_value])
+          end
           column.delete(:default_value) if column[:sequence]
         end
 
         add_sequence_attributes(sequences)
 
         last_value = {}
-        sequences.select { |s| s[:readable] }.map { |s| [s[:schema], s[:sequence]] }.uniq.each_slice(1024) do |slice|
-          sql = slice.map { |s| "SELECT last_value FROM #{quote_ident(s[0])}.#{quote_ident(s[1])}" }.join(" UNION ALL ")
-
-          select_all(sql).zip(slice) do |row, seq|
-            last_value[seq] = row[:last_value]
-          end
+        select_all("SELECT schemaname AS schema, sequencename AS sequence, COALESCE(last_value, start_value) AS last_value FROM pg_sequences").each do |row|
+          last_value[[row[:schema], row[:sequence]]] = row[:last_value]
         end
 
         sequences.select { |s| s[:readable] }.each do |seq|
@@ -67,8 +89,8 @@ module PgHero
       # nextval('id_seq'::regclass)
       # nextval(('id_seq'::text)::regclass)
       def parse_default_value(default_value)
-        m = /^nextval\('(.+)'\:\:regclass\)$/.match(default_value)
-        m = /^nextval\(\('(.+)'\:\:text\)\:\:regclass\)$/.match(default_value) unless m
+        m = /\Anextval\('(.+)'\:\:regclass\)\z/.match(default_value)
+        m = /\Anextval\(\('(.+)'\:\:text\)\:\:regclass\)\z/.match(default_value) unless m
         if m
           unquote_ident(m[1])
         else
@@ -93,7 +115,7 @@ module PgHero
           SELECT
             n.nspname AS schema,
             c.relname AS sequence,
-            has_sequence_privilege(c.oid, 'SELECT') AS readable
+            has_sequence_privilege(c.oid, 'SELECT') AND (c.relpersistence <> 'u' OR NOT pg_is_in_recovery()) AS readable
           FROM
             pg_class c
           INNER JOIN

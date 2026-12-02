@@ -1,3 +1,3 @@
 module PgHero
-  VERSION = "3.7.0"
+  VERSION = "4.1.0"
 end

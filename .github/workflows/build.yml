@@ -7,20 +7,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - ruby: 3.4
+          - ruby: "4.0"
+            gemfile: gemfiles/activerecord82.gemfile
+            postgres: 19
+          - ruby: "4.0"
             gemfile: Gemfile
-            postgres: 17
+            postgres: 18
+          - ruby: 3.4
+            gemfile: gemfiles/activerecord80.gemfile
+            postgres: 16
           - ruby: 3.3
             gemfile: gemfiles/activerecord72.gemfile
-            postgres: 15
-          - ruby: 3.2
-            gemfile: gemfiles/activerecord71.gemfile
-            postgres: 13
+            postgres: 14
             os: ubuntu-22.04
     env:
       BUNDLE_GEMFILE: ${{ matrix.gemfile }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: ${{ matrix.ruby }}

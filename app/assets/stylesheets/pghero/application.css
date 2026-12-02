@@ -20,7 +20,7 @@ body {
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   line-height: 1.4;
   color: #333;
 }
@@ -617,4 +617,10 @@ a.relation-link {
 .details pre {
   color: #f0ad4e;
   background-color: #333;
+}
+
+#copy {
+  float: right;
+  margin-top: 10px;
+  margin-right: 10px;
 }
